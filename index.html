@@ -244,6 +244,9 @@
     overflow-wrap: anywhere;
   }
   .tap-hint { margin: 0; font-size: 13px; color: var(--muted); }
+  .def { margin: 0; max-width: 34ch; font-size: 15px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
+  .def.loading { opacity: .5; }
+  .tr-def { margin: 0; font-size: 1rem; line-height: 1.5; color: var(--ink); }
   .word.small { font-size: clamp(1.7rem, 7.5vw, 2.4rem); }
   .front-sub { margin: 0; font-size: 1.1rem; color: var(--muted); white-space: pre-line; }
   .cloze {
@@ -847,7 +850,7 @@
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
     <p class="hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 29</p>
+    <p class="hint" id="version-text">Версия 30</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -864,7 +867,7 @@
    Если репозиторий публичный, лучше оставить пустой и ввести ссылку в приложении. */
 const DEFAULT_SHEET_URL = "";
 
-const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", story: "wc.story", storyLang: "wc.storyLang", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
+const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", story: "wc.story", storyLang: "wc.storyLang", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 const storage = {
@@ -914,7 +917,7 @@ function parseWords(text) {
     const id = english.toLowerCase();
     if (seen.has(id)) continue;
     seen.add(id);
-    result.push({ id, english, russian: col(1), german: col(2), exampleEN: col(3), exampleDE: col(4), image: col(5), exampleRU: col(6) });
+    result.push({ id, english, russian: col(1), german: col(2), exampleEN: col(3), exampleDE: col(4), image: col(5), exampleRU: col(6), defEN: col(7), defRU: col(8) });
   }
   return result;
 }
@@ -947,6 +950,8 @@ const DEMO_WORDS = [{
   exampleEN: "Energy consumption is increasing every year.",
   exampleDE: "Der Energieverbrauch steigt jedes Jahr.",
   exampleRU: "Потребление энергии растёт с каждым годом.",
+  defEN: "The amount of something, such as energy or food, that is used.",
+  defRU: "Количество чего-либо (энергии, еды, ресурсов), которое используется или расходуется.",
   image: "data:image/svg+xml;charset=utf-8," + encodeURIComponent(DEMO_SVG),
 }];
 const isDemo = () => words.length > 0 && words[0].demo === true;
@@ -1161,6 +1166,67 @@ function speakButton(text, lang, label) {
 // Порядок: колонка G таблицы → сохранённый перевод → Gemini (если есть ключ) → MyMemory
 let exRu = safeObject(storage.get(KEYS.exRu, "{}"));
 const exRuPending = new Map();
+// Одним запросом к Gemini получаем всё дополнительное для карточки и сохраняем на телефоне
+let extras = safeObject(storage.get(KEYS.extras, "{}"));
+const extrasPending = new Map();
+function saveExtras() {
+  const keys = Object.keys(extras);
+  for (const k of keys.slice(0, Math.max(0, keys.length - 1500))) delete extras[k];
+  storage.set(KEYS.extras, JSON.stringify(extras));
+}
+function geminiExtras(w) {
+  const key = storage.get(KEYS.geminiKey, "").trim();
+  if (!key || w.demo) return Promise.resolve(null);
+  const src = `${w.english}|${w.russian}|${w.exampleEN || w.exampleDE || ""}`;
+  const cached = extras[w.id];
+  if (cached && cached.src === src) return Promise.resolve(cached);
+  if (extrasPending.has(w.id)) return extrasPending.get(w.id);
+  const p = (async () => {
+    const raw = await callGemini(key, "You are a careful lexicographer and translator for Russian-speaking learners of English and German. You always return valid JSON only.",
+      `Word: "${w.english}". Its meaning here (Russian translation): "${w.russian}".
+Example: "${w.exampleEN || ""}" / "${w.exampleDE || ""}"
+Return ONLY JSON:
+{"defEN": "a short, simple English definition of the word in exactly this meaning, max 15 words, do not use the word itself", "defRU": "краткое объяснение значения слова по-русски, до 15 слов: толкование, а не перевод", "exampleRU": "the example sentence translated into natural, idiomatic Russian, keeping this meaning (empty string if there is no example)"}`);
+    const d = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    const entry = { src, defEN: String(d.defEN || "").trim(), defRU: String(d.defRU || "").trim(), ru: String(d.exampleRU || "").trim() };
+    extras[w.id] = entry;
+    saveExtras();
+    return entry;
+  })().finally(() => extrasPending.delete(w.id));
+  extrasPending.set(w.id, p);
+  return p;
+}
+
+// Значение слова: колонки H и I таблицы → Gemini → (без ключа) английский словарь + перевод
+const defPending = new Map();
+function definitionFor(w) {
+  if (w.defEN || w.defRU) return Promise.resolve({ en: w.defEN || "", ru: w.defRU || "" });
+  if (defPending.has(w.id)) return defPending.get(w.id); // лицевая и обратная сторона ждут один и тот же запрос
+  const p = findDefinition(w).finally(() => defPending.delete(w.id));
+  defPending.set(w.id, p);
+  return p;
+}
+async function findDefinition(w) {
+  try {
+    const e = await geminiExtras(w);
+    if (e && (e.defEN || e.defRU)) return { en: e.defEN, ru: e.defRU };
+  } catch {}
+  const dictKey = `dict:${w.id}`;
+  if (extras[dictKey]) return extras[dictKey];
+  const term = w.english.split("/")[0].trim().replace(/^to\s+/i, "").toLowerCase();
+  const t = withTimeout(6000);
+  const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(term)}`, { signal: t.signal }).finally(t.done);
+  if (!res.ok) throw new Error("нет в словаре");
+  const data = await res.json();
+  const en = String((((data[0] || {}).meanings || [])[0] || {}).definitions?.[0]?.definition || "").trim();
+  if (!en) throw new Error("нет определения");
+  let ru = "";
+  try { ru = await myMemory(en, "en|ru"); } catch {}
+  extras[dictKey] = { en, ru };
+  saveExtras();
+  return extras[dictKey];
+}
+
 function exampleRuFor(w) {
   if (w.exampleRU) return Promise.resolve(w.exampleRU);
   const source = w.exampleEN || w.exampleDE;
@@ -1173,12 +1239,8 @@ function exampleRuFor(w) {
     const key = storage.get(KEYS.geminiKey, "").trim();
     if (key) {
       try {
-        const raw = await callGemini(key, "You are a professional translator. You always return valid JSON only.",
-          `Translate this sentence into natural, idiomatic Russian. Keep the meaning of the word "${w.english}" as "${w.russian}".
-English: "${w.exampleEN || ""}"
-German: "${w.exampleDE || ""}"
-Return ONLY JSON: {"ru": "the Russian sentence"}`);
-        ru = String(JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)).ru || "").trim();
+        const e = await geminiExtras(w);
+        ru = (e && e.ru) || "";
       } catch {}
     }
     if (!ru) ru = await myMemory(source, w.exampleEN ? "en|ru" : "de|ru");
@@ -1192,6 +1254,19 @@ Return ONLY JSON: {"ru": "the Russian sentence"}`);
   })().finally(() => exRuPending.delete(w.id));
   exRuPending.set(w.id, p);
   return p;
+}
+
+// Место под значение слова: заполняется, когда значение найдено; если не нашлось — исчезает
+function defSlot(w, lang) {
+  const text = el("p", { class: lang === "en" ? "def loading" : "tr-def def loading" }, lang === "en" ? "…" : "Ищу значение…");
+  const node = lang === "en" ? text : el("div", { class: "tr" }, [el("p", { class: "tr-label" }, "значение"), text]);
+  definitionFor(w).then(d => {
+    const value = lang === "en" ? d.en : d.ru;
+    if (!value) throw new Error("empty");
+    text.textContent = value;
+    text.classList.remove("loading");
+  }).catch(() => node.remove());
+  return node;
 }
 
 // Блок примеров: сначала фраза по-русски, по нажатию — как это сказать по-английски и по-немецки
@@ -1354,7 +1429,10 @@ function preloadPhoto(w) {
 }
 function schedulePreload() {
   clearTimeout(preloadTimer);
-  if (queue[0] && !queue[0].demo) setTimeout(() => exampleRuFor(queue[0]).catch(() => {}), 1500);
+  if (queue[0] && !queue[0].demo) setTimeout(() => {
+    definitionFor(queue[0]).catch(() => {});
+    exampleRuFor(queue[0]).catch(() => {});
+  }, 1500);
   if (imageSource === "off" || imageSource === "custom") return;
   const targets = queue.filter(w => !w.demo && !/^(https:\/\/|data:image\/)/i.test(w.image));
   if (!targets.length) return;
@@ -1656,6 +1734,7 @@ function renderCard(w) {
     front = [
       el("p", { class: "word" }, w.english),
       speakButton(w.english, "en-US", "Произнести по-английски"),
+      defSlot(w, "en"),
       el("p", { class: "tap-hint" }, "Нажмите, чтобы увидеть перевод"),
     ];
   }
@@ -1670,6 +1749,7 @@ function renderCard(w) {
       el("p", { class: "tr-label" }, "по-русски"),
       el("p", { class: "tr-value" }, w.russian),
     ]),
+    defSlot(w, "ru"),
   ];
   if (w.german) {
     blocks.push(el("div", { class: "tr" }, [
