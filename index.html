@@ -850,7 +850,7 @@
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
     <p class="hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 30</p>
+    <p class="hint" id="version-text">Версия 31</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -1828,7 +1828,14 @@ async function postToSheet(payload) {
 async function syncWord(w) {
   if (!sheetHookReady()) return false;
   try {
-    const r = await postToSheet({ english: w.english, russian: w.russian, german: w.german, exampleEN: w.exampleEN, exampleDE: w.exampleDE });
+    // если перевода примера или значения ещё нет — дожидаемся их, чтобы в таблицу попала полная строка
+    let exampleRU = w.exampleRU || "", def = { en: w.defEN || "", ru: w.defRU || "" };
+    if (!exampleRU) { try { exampleRU = await exampleRuFor(w); } catch {} }
+    if (!def.en && !def.ru) { try { def = await definitionFor(w); } catch {} }
+    const r = await postToSheet({
+      english: w.english, russian: w.russian, german: w.german, exampleEN: w.exampleEN, exampleDE: w.exampleDE,
+      exampleRU, defEN: def.en || "", defRU: def.ru || "",
+    });
     w.synced = true;
     saveAdded();
     renderAddedBar();
@@ -2267,7 +2274,7 @@ $("search").addEventListener("input", renderList);
 $("added-sync").addEventListener("click", syncAllAdded);
 $("added-copy").addEventListener("click", async () => {
   // строки для вставки в таблицу: English, Russian, German, Example (EN), Beispiel (DE)
-  const tsv = addedWords.filter(w => !w.synced).map(w => [w.english, w.russian, w.german, w.exampleEN, w.exampleDE]
+  const tsv = addedWords.filter(w => !w.synced).map(w => [w.english, w.russian, w.german, w.exampleEN, w.exampleDE, "", w.exampleRU, w.defEN, w.defRU]
     .map(v => String(v || "").replace(/[\t\n]+/g, " ")).join("\t")).join("\n");
   try { await navigator.clipboard.writeText(tsv); showToast("Скопировано. Вставьте в первую пустую строку таблицы"); }
   catch { showToast("Не получилось скопировать"); }
@@ -2845,7 +2852,7 @@ async function lookupWithGemini(key, word, sentence, lang) {
   const prompt = `The ${language} word "${word}" appears in this sentence: "${sentence}".
 Explain it for a Russian-speaking learner of English and German, with the meaning it has in this sentence.
 Return ONLY valid JSON:
-{"english": "English dictionary form (verbs without 'to')", "german": "German dictionary form; nouns MUST have the nominative article der/die/das; for separable verbs mark the separable prefix with a vertical bar, e.g. an|kommen, auf|hören (never for inseparable verbs like verstehen, übersetzen)", "russian": "1–3 short Russian translations separated by ' / '", "exampleEN": "a new short natural English example sentence with this word", "exampleDE": "the same example sentence in German", "exampleRU": "the same example sentence in natural Russian"}`;
+{"english": "English dictionary form (verbs without 'to')", "german": "German dictionary form; nouns MUST have the nominative article der/die/das; for separable verbs mark the separable prefix with a vertical bar, e.g. an|kommen, auf|hören (never for inseparable verbs like verstehen, übersetzen)", "russian": "1–3 short Russian translations separated by ' / '", "exampleEN": "a new short natural English example sentence with this word", "exampleDE": "the same example sentence in German", "exampleRU": "the same example sentence in natural Russian", "defEN": "a short, simple English definition of the word in this meaning, max 15 words, without using the word itself", "defRU": "краткое объяснение значения по-русски, до 15 слов: толкование, а не перевод"}`;
   const raw = await callGemini(key, "You are a precise bilingual dictionary. You always return valid JSON only.", prompt);
   const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
   const data = JSON.parse(raw.slice(start, end + 1));
@@ -2854,6 +2861,7 @@ Return ONLY valid JSON:
     english: String(data.english).trim(), german: String(data.german || "").trim(), russian: String(data.russian).trim(),
     exampleEN: String(data.exampleEN || "").trim(), exampleDE: String(data.exampleDE || "").trim(),
     exampleRU: String(data.exampleRU || "").trim(),
+    defEN: String(data.defEN || "").trim(), defRU: String(data.defRU || "").trim(),
   };
 }
 
@@ -2929,7 +2937,7 @@ function openLookupSheet(word, sentence) {
       } }, "Убрать из изучения");
     } else {
       action = el("button", { class: "btn primary", type: "button", onclick: () => {
-        const added = { id, english, russian: r.russian, german: r.german, exampleEN: r.exampleEN, exampleDE: r.exampleDE, exampleRU: r.exampleRU || "", image: "", pack: "Добавлено из истории" };
+        const added = { id, english, russian: r.russian, german: r.german, exampleEN: r.exampleEN, exampleDE: r.exampleDE, exampleRU: r.exampleRU || "", defEN: r.defEN || "", defRU: r.defRU || "", image: "", pack: "Добавлено из истории" };
         addedWords.push(added);
         saveAdded();
         wordsChanged();
