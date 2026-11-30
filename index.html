@@ -797,7 +797,7 @@
     <select class="select" id="image-source">
       <option value="photo">Фото из открытых источников</option>
       <option value="ai">Рисует нейросеть (медленно)</option>
-      <option value="custom">Только мои из колонки F</option>
+      <option value="custom">Только мои из колонки I</option>
       <option value="off">Без картинок</option>
     </select>
     <p class="hint" id="image-hint"></p>
@@ -850,7 +850,7 @@
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
     <p class="hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 31</p>
+    <p class="hint" id="version-text">Версия 32</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -917,7 +917,14 @@ function parseWords(text) {
     const id = english.toLowerCase();
     if (seen.has(id)) continue;
     seen.add(id);
-    result.push({ id, english, russian: col(1), german: col(2), exampleEN: col(3), exampleDE: col(4), image: col(5), exampleRU: col(6), defEN: col(7), defRU: col(8) });
+    // A English | B Russian | C German | D Example (EN) | E Beispiel (DE) | F Пример (RU)
+    // G Definition (EN) | H Значение (RU) | I своя картинка (ссылка)
+    const isLink = v => /^(https:\/\/|data:image\/)/i.test(v);
+    const image = isLink(col(8)) ? col(8) : isLink(col(5)) ? col(5) : ""; // раньше картинка была в F
+    result.push({
+      id, english, russian: col(1), german: col(2), exampleEN: col(3), exampleDE: col(4),
+      exampleRU: isLink(col(5)) ? "" : col(5), defEN: col(6), defRU: col(7), image,
+    });
   }
   return result;
 }
@@ -1163,7 +1170,7 @@ function speakButton(text, lang, label) {
 }
 
 /* ---------- Пример по-русски ---------- */
-// Порядок: колонка G таблицы → сохранённый перевод → Gemini (если есть ключ) → MyMemory
+// Порядок: колонка F таблицы → сохранённый перевод → Gemini (если есть ключ) → MyMemory
 let exRu = safeObject(storage.get(KEYS.exRu, "{}"));
 const exRuPending = new Map();
 // Одним запросом к Gemini получаем всё дополнительное для карточки и сохраняем на телефоне
@@ -1197,7 +1204,7 @@ Return ONLY JSON:
   return p;
 }
 
-// Значение слова: колонки H и I таблицы → Gemini → (без ключа) английский словарь + перевод
+// Значение слова: колонки G и H таблицы → Gemini → (без ключа) английский словарь + перевод
 const defPending = new Map();
 function definitionFor(w) {
   if (w.defEN || w.defRU) return Promise.resolve({ en: w.defEN || "", ru: w.defRU || "" });
@@ -1547,7 +1554,7 @@ function seedFor(text) {
   return h % 1000000;
 }
 function imageUrl(w) {
-  if (/^(https:\/\/|data:image\/)/i.test(w.image)) return w.image; // своя картинка из колонки F
+  if (/^(https:\/\/|data:image\/)/i.test(w.image)) return w.image; // своя картинка из колонки I
   const word = w.english.replace(/\s+/g, " ");
   // Абстрактное слово плохо рисуется само по себе, а конкретная сцена из примера — хорошо
   const scene = w.exampleEN
@@ -1560,9 +1567,9 @@ function imageUrl(w) {
 }
 /* ---------- Фото из открытых источников ---------- */
 const IMAGE_HINTS = {
-  photo: "Фото ищутся по английскому слову в Wikimedia Commons, а если там ничего нет — в Openverse. Если фото не подходит, нажмите ↻ на картинке. Своё фото можно задать ссылкой в колонке F таблицы.",
+  photo: "Фото ищутся по английскому слову в Wikimedia Commons, а если там ничего нет — в Openverse. Если фото не подходит, нажмите ↻ на картинке. Своё фото можно задать ссылкой в колонке I таблицы.",
   ai: "Картинку рисует бесплатный сервис Pollinations по вашему примеру. Без регистрации он даёт одну новую картинку примерно раз в 45 секунд, поэтому картинки появляются постепенно.",
-  custom: "Показываются только картинки, ссылки на которые вы вставили в колонку F таблицы.",
+  custom: "Показываются только картинки, ссылки на которые вы вставили в колонку I таблицы.",
   off: "Карточки без картинок.",
 };
 function searchTerm(w) {
@@ -2274,7 +2281,7 @@ $("search").addEventListener("input", renderList);
 $("added-sync").addEventListener("click", syncAllAdded);
 $("added-copy").addEventListener("click", async () => {
   // строки для вставки в таблицу: English, Russian, German, Example (EN), Beispiel (DE)
-  const tsv = addedWords.filter(w => !w.synced).map(w => [w.english, w.russian, w.german, w.exampleEN, w.exampleDE, "", w.exampleRU, w.defEN, w.defRU]
+  const tsv = addedWords.filter(w => !w.synced).map(w => [w.english, w.russian, w.german, w.exampleEN, w.exampleDE, w.exampleRU, w.defEN, w.defRU]
     .map(v => String(v || "").replace(/[\t\n]+/g, " ")).join("\t")).join("\n");
   try { await navigator.clipboard.writeText(tsv); showToast("Скопировано. Вставьте в первую пустую строку таблицы"); }
   catch { showToast("Не получилось скопировать"); }
