@@ -247,6 +247,23 @@
   .def { margin: 0; max-width: 34ch; font-size: 15px; line-height: 1.45; color: var(--muted); text-wrap: pretty; }
   .def.loading { opacity: .5; }
   .tr-def { margin: 0; font-size: 1rem; line-height: 1.5; color: var(--ink); }
+  .def-box { margin-bottom: 16px; }
+  .def-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 0;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .def-toggle .chev { transition: transform .25s; }
+  .def-box.open .def-toggle .chev { transform: rotate(180deg); }
+  .def-body { display: none; padding: 10px 2px 0; }
+  .def-box.open .def-body { display: block; animation: ru-open .25s ease; }
   .word.small { font-size: clamp(1.7rem, 7.5vw, 2.4rem); }
   .front-sub { margin: 0; font-size: 1.1rem; color: var(--muted); white-space: pre-line; }
   .cloze {
@@ -850,7 +867,7 @@
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
     <p class="hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 32</p>
+    <p class="hint" id="version-text">Версия 33</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -1265,12 +1282,30 @@ function exampleRuFor(w) {
 
 // Место под значение слова: заполняется, когда значение найдено; если не нашлось — исчезает
 function defSlot(w, lang) {
-  const text = el("p", { class: lang === "en" ? "def loading" : "tr-def def loading" }, lang === "en" ? "…" : "Ищу значение…");
-  const node = lang === "en" ? text : el("div", { class: "tr" }, [el("p", { class: "tr-label" }, "значение"), text]);
+  if (lang === "en") {
+    const text = el("p", { class: "def loading" }, "…");
+    definitionFor(w).then(d => {
+      if (!d.en) throw new Error("empty");
+      text.textContent = d.en;
+      text.classList.remove("loading");
+    }).catch(() => text.remove());
+    return text;
+  }
+  // По-русски: свёрнуто, раскрывается по нажатию
+  const text = el("p", { class: "tr-def def loading" }, "Ищу значение…");
+  const toggle = el("button", { class: "def-toggle", type: "button", "aria-expanded": "false" },
+    [el("span", {}, "Значение"), el("span", { class: "chev", "aria-hidden": "true" }, "▾")]);
+  const node = el("div", { class: "def-box no-flip" }, [toggle, el("div", { class: "def-body" }, text)]);
+  toggle.addEventListener("click", e => {
+    e.stopPropagation();
+    const open = !node.classList.contains("open");
+    node.classList.toggle("open", open);
+    toggle.setAttribute("aria-expanded", String(open));
+  });
+  node.addEventListener("click", e => e.stopPropagation()); // нажатия внутри не переворачивают карточку
   definitionFor(w).then(d => {
-    const value = lang === "en" ? d.en : d.ru;
-    if (!value) throw new Error("empty");
-    text.textContent = value;
+    if (!d.ru) throw new Error("empty");
+    text.textContent = d.ru;
     text.classList.remove("loading");
   }).catch(() => node.remove());
   return node;
@@ -1752,11 +1787,11 @@ function renderCard(w) {
       el("h2", {}, w.english),
       speakButton(w.english, "en-US", "Произнести по-английски"),
     ]),
+    defSlot(w, "ru"),
     el("div", { class: "tr" }, [
       el("p", { class: "tr-label" }, "по-русски"),
       el("p", { class: "tr-value" }, w.russian),
     ]),
-    defSlot(w, "ru"),
   ];
   if (w.german) {
     blocks.push(el("div", { class: "tr" }, [
