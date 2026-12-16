@@ -853,6 +853,15 @@
       <option value="dark">Тёмное</option>
     </select>
     <h3 class="sub">Озвучка</h3>
+    <label for="tts-engine">Чьи голоса</label>
+    <select class="select" id="tts-engine">
+      <option value="device">Голоса iPhone</option>
+      <option value="google">Google Chirp 3 HD (нужен ключ)</option>
+    </select>
+    <div id="gtts-box" class="sheet-actions" hidden>
+      <input class="select" id="gtts-key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ключ Google Cloud с доступом к Text-to-Speech API">
+      <p class="hint">Ключ из Google Cloud Console → APIs &amp; Services → Credentials. Обязательно ограничьте его: только «Cloud Text-to-Speech API» и сайт bityar.github.io/*. Каждая фраза озвучивается один раз и дальше играет с телефона, без повторной оплаты. Если Google не ответит, сработает голос iPhone.</p>
+    </div>
     <label for="voice-en">Английский голос</label>
     <div class="voice-row">
       <select class="select" id="voice-en"></select>
@@ -865,9 +874,9 @@
     </div>
     <label for="rate">Скорость речи: <span id="rate-value"></span></label>
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
-    <p class="hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
+    <p class="hint" id="device-voice-hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 33</p>
+    <p class="hint" id="version-text">Версия 35</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -884,7 +893,7 @@
    Если репозиторий публичный, лучше оставить пустой и ввести ссылку в приложении. */
 const DEFAULT_SHEET_URL = "";
 
-const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", story: "wc.story", storyLang: "wc.storyLang", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
+const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", ttsEngine: "wc.ttsEngine", gttsKey: "wc.gttsKey", gVoiceEN: "wc.gVoiceEN", gVoiceDE: "wc.gVoiceDE", story: "wc.story", storyLang: "wc.storyLang", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 const storage = {
@@ -1401,14 +1410,121 @@ function voicesFor(lang) {
 }
 
 function pickVoice(lang) {
+  // «system» — голос не задаём, iPhone берёт тот, что выбран для языка в его настройках
+  if (voicePrefs[lang.slice(0, 2)] === "system") return null;
   const list = voicesFor(lang);
   return list.find(v => v.voiceURI === voicePrefs[lang.slice(0, 2)]) || list[0] || null;
 }
 
+/* ---------- Google Chirp 3 HD ---------- */
+const CHIRP_DEFAULT = ["Aoede", "Kore", "Leda", "Zephyr", "Callirrhoe", "Charon", "Puck", "Fenrir", "Orus", "Iapetus"];
+const TTS_CACHE = "slova-tts";
+let ttsEngine = storage.get(KEYS.ttsEngine, "device");
+let chirpVoices = {};
+const gttsKey = () => storage.get(KEYS.gttsKey, "").trim();
+const useGoogleVoice = () => ttsEngine === "google" && !!gttsKey();
+const chirpVoice = lang => storage.get(lang.startsWith("de") ? KEYS.gVoiceDE : KEYS.gVoiceEN, "") || (lang.startsWith("de") ? "Kore" : "Aoede");
+
+async function loadChirpVoices(lang) {
+  if (chirpVoices[lang]) return chirpVoices[lang];
+  let names = [];
+  try {
+    const t = withTimeout(8000);
+    const res = await fetch(`https://texttospeech.googleapis.com/v1/voices?languageCode=${lang}&key=${encodeURIComponent(gttsKey())}`, { signal: t.signal }).finally(t.done);
+    if (res.ok) {
+      const data = await res.json();
+      names = (data.voices || []).map(v => v.name || "")
+        .filter(n => n.startsWith(`${lang}-Chirp3-HD-`))
+        .map(n => n.split("-Chirp3-HD-")[1]).sort();
+    }
+  } catch {}
+  chirpVoices[lang] = names.length ? names : CHIRP_DEFAULT;
+  return chirpVoices[lang];
+}
+
+// Один общий плеер. На iPhone звук разрешён только после касания, поэтому плеер «будим» первым нажатием.
+const ttsAudio = new Audio();
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  try {
+    ttsAudio.src = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=";
+    const p = ttsAudio.play();
+    if (p) p.catch(() => {});
+  } catch {}
+}
+document.addEventListener("touchend", unlockAudio, { capture: true, passive: true });
+document.addEventListener("click", unlockAudio, true);
+
+let speakToken = 0;
+async function googleSpeak(text, lang) {
+  const token = ++speakToken;
+  const name = `${lang}-Chirp3-HD-${chirpVoice(lang)}`;
+  const rate = Math.round(speechRate * 100) / 100;
+  const cacheUrl = `https://tts.slova.local/${encodeURIComponent(name)}/${rate}/${encodeURIComponent(text)}`;
+  let cache = null, blob = null;
+  try {
+    cache = await caches.open(TTS_CACHE);
+    const hit = await cache.match(cacheUrl);
+    if (hit) blob = await hit.blob();
+  } catch {}
+  if (!blob) {
+    const call = async withRate => {
+      const t = withTimeout(15000);
+      try {
+        return await fetch(`https://texttospeech.googleapis.com/v1/text:synthesize?key=${encodeURIComponent(gttsKey())}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            input: { text },
+            voice: { languageCode: lang, name },
+            audioConfig: { audioEncoding: "MP3", ...(withRate && rate !== 1 ? { speakingRate: rate } : {}) },
+          }),
+          signal: t.signal,
+        });
+      } finally { t.done(); }
+    };
+    let res = await call(true);
+    if (res.status === 400 && rate !== 1) res = await call(false); // если голос не поддерживает скорость
+    if (!res.ok) throw new Error(`Google TTS ${res.status}`);
+    const data = await res.json();
+    const bytes = Uint8Array.from(atob(data.audioContent || ""), c => c.charCodeAt(0));
+    if (!bytes.length) throw new Error("пустой звук");
+    blob = new Blob([bytes], { type: "audio/mpeg" });
+    try { if (cache) await cache.put(cacheUrl, new Response(blob, { headers: { "Content-Type": "audio/mpeg" } })); } catch {}
+  }
+  if (token !== speakToken) return; // пока ждали, нажали другую кнопку
+  if (ttsAudio._url) URL.revokeObjectURL(ttsAudio._url);
+  ttsAudio._url = URL.createObjectURL(blob);
+  ttsAudio.src = ttsAudio._url;
+  await ttsAudio.play();
+}
+
+function stopSpeech() {
+  speakToken++;
+  try { ttsAudio.pause(); } catch {}
+  if ("speechSynthesis" in window) speechSynthesis.cancel();
+}
+
+let googleFailNoted = false;
 function speak(text, lang) {
+  stopSpeech();
+  const clean = dePlain(text).replace(/\//g, ",");
+  if (useGoogleVoice()) {
+    googleSpeak(clean, lang).catch(() => {
+      deviceSpeak(clean, lang); // запасной вариант — голос iPhone
+      if (!googleFailNoted) { googleFailNoted = true; showToast("Голос Google недоступен, играет голос iPhone"); }
+    });
+    return;
+  }
+  deviceSpeak(clean, lang);
+}
+
+function deviceSpeak(clean, lang) {
   if (!("speechSynthesis" in window)) return;
   speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(dePlain(text).replace(/\//g, ","));
+  const u = new SpeechSynthesisUtterance(clean);
   u.lang = lang;
   const voice = pickVoice(lang);
   if (voice) { u.voice = voice; u.lang = voice.lang; }
@@ -1425,16 +1541,40 @@ function fillVoiceSelect(select, lang) {
     return;
   }
   select.disabled = false;
-  select.replaceChildren(...list.map(v => {
+  const system = el("option", { value: "system" }, "Системный голос iPhone");
+  if (voicePrefs[lang.slice(0, 2)] === "system") system.selected = true;
+  select.replaceChildren(system, ...list.map(v => {
     const option = el("option", { value: v.voiceURI }, `${v.name} (${v.lang.replace("_", "-")})`);
     if (chosen && v.voiceURI === chosen.voiceURI) option.selected = true;
     return option;
   }));
 }
 
+async function fillChirpSelect(select, lang) {
+  select.disabled = true;
+  select.replaceChildren(el("option", {}, "Загружаю голоса…"));
+  const names = await loadChirpVoices(lang);
+  const chosen = chirpVoice(lang);
+  select.replaceChildren(...names.map(n => {
+    const o = el("option", { value: n }, `${n} (Chirp 3 HD)`);
+    if (n === chosen) o.selected = true;
+    return o;
+  }));
+  select.disabled = false;
+}
 function fillVoices() {
-  fillVoiceSelect($("voice-en"), "en-US");
-  fillVoiceSelect($("voice-de"), "de-DE");
+  const google = ttsEngine === "google";
+  $("tts-engine").value = ttsEngine;
+  $("gtts-box").hidden = !google;
+  $("gtts-key").value = gttsKey();
+  $("device-voice-hint").hidden = google;
+  if (google && gttsKey()) {
+    fillChirpSelect($("voice-en"), "en-US");
+    fillChirpSelect($("voice-de"), "de-DE");
+  } else {
+    fillVoiceSelect($("voice-en"), "en-US");
+    fillVoiceSelect($("voice-de"), "de-DE");
+  }
   $("rate").value = String(speechRate);
   $("rate-value").textContent = `${speechRate.toFixed(2).replace(".", ",")}×`;
 }
@@ -2071,14 +2211,26 @@ $("test-de").innerHTML = SPEAKER_SVG;
 $("test-en").addEventListener("click", () => speak(SAMPLES.en, "en-US"));
 $("test-de").addEventListener("click", () => speak(SAMPLES.de, "de-DE"));
 $("voice-en").addEventListener("change", e => {
-  voicePrefs.en = e.target.value;
-  storage.set(KEYS.voiceEN, voicePrefs.en);
+  if (useGoogleVoice()) storage.set(KEYS.gVoiceEN, e.target.value);
+  else { voicePrefs.en = e.target.value; storage.set(KEYS.voiceEN, voicePrefs.en); }
   speak(SAMPLES.en, "en-US");
 });
 $("voice-de").addEventListener("change", e => {
-  voicePrefs.de = e.target.value;
-  storage.set(KEYS.voiceDE, voicePrefs.de);
+  if (useGoogleVoice()) storage.set(KEYS.gVoiceDE, e.target.value);
+  else { voicePrefs.de = e.target.value; storage.set(KEYS.voiceDE, voicePrefs.de); }
   speak(SAMPLES.de, "de-DE");
+});
+$("tts-engine").addEventListener("change", e => {
+  ttsEngine = e.target.value;
+  storage.set(KEYS.ttsEngine, ttsEngine);
+  googleFailNoted = false;
+  fillVoices();
+});
+$("gtts-key").addEventListener("change", e => {
+  storage.set(KEYS.gttsKey, e.target.value.trim());
+  chirpVoices = {};
+  googleFailNoted = false;
+  fillVoices();
 });
 $("rate").addEventListener("input", e => {
   speechRate = Number(e.target.value) || 0.95;
@@ -2847,7 +2999,7 @@ function renderStory() {
   const missing = storyLang !== shownLang(); // старая история только на одном языке
   const paragraphs = version.story.split(/\n\s*\n|\n/).map(t => t.trim()).filter(Boolean);
   const listenBtn = el("button", { class: "btn secondary", type: "button", onclick: speakStory }, "▶ Прослушать");
-  const stopBtn = el("button", { class: "btn secondary", type: "button", onclick: () => speechSynthesis.cancel() }, "■ Стоп");
+  const stopBtn = el("button", { class: "btn secondary", type: "button", onclick: stopSpeech }, "■ Стоп");
   const trBtn = story.translation ? el("button", { class: "btn secondary", type: "button", onclick: () => {
     storyShowTranslation = !storyShowTranslation;
     renderStory();
@@ -2874,7 +3026,7 @@ $("story-lang").addEventListener("click", e => {
   if (!b) return;
   storyLang = b.dataset.lang;
   storage.set(KEYS.storyLang, storyLang);
-  speechSynthesis.cancel();
+  stopSpeech();
   renderStory();
 });
 
