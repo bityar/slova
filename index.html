@@ -627,6 +627,38 @@
   @keyframes ru-open { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   .ru-answers .lang { margin: 0 0 2px; font-size: 12px; color: var(--muted); }
 
+  /* Практика: фразы */
+  .phrases-intro { flex: 1; margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); }
+  .phrase { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  .phrase:last-child { border-bottom: 0; }
+  .phrase-top { display: flex; gap: 10px; align-items: baseline; }
+  .phrase-n {
+    flex: none;
+    width: 24px; height: 24px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    background: var(--line);
+    font-size: 12px; font-weight: 700;
+  }
+  .phrase-ru { margin: 0; font-family: var(--read); font-size: 1.12rem; line-height: 1.5; }
+  .phrase-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0 34px; }
+  .chip-btn {
+    border: 0;
+    padding: 6px 12px;
+    border-radius: 999px;
+    font-size: 14px; font-weight: 600;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent);
+  }
+  .chip-btn.ghost { background: transparent; box-shadow: inset 0 0 0 1px var(--line); color: var(--muted); }
+  .phrase-hint { margin: 8px 0 0 34px; font-size: 14px; color: var(--muted); }
+  .phrase-answers { display: none; gap: 10px; margin: 10px 0 0 34px; }
+  .phrase.open .phrase-answers { display: grid; animation: ru-open .25s ease; }
+  .phrase-grade { display: flex; gap: 8px; }
+  .phrase-grade .chip-btn.ok { background: color-mix(in srgb, var(--known) 16%, transparent); color: var(--known); }
+  .phrase.graded-ok .phrase-n { background: var(--known); color: #fff; }
+  .phrase.graded-bad .phrase-n { background: var(--danger); color: #fff; }
+
   /* Настройки */
   dialog {
     overflow-y: auto;
@@ -686,7 +718,7 @@
     <div class="seg" role="tablist" aria-label="Режим">
       <button role="tab" id="tab-study" aria-selected="true" aria-controls="view-study">Учить</button>
       <button role="tab" id="tab-review" aria-selected="false" aria-controls="view-study">Повтор</button>
-      <button role="tab" id="tab-story" aria-selected="false" aria-controls="view-story">История</button>
+      <button role="tab" id="tab-story" aria-selected="false" aria-controls="view-story">Практика</button>
       <button role="tab" id="tab-list" aria-selected="false" aria-controls="view-list">Список</button>
     </div>
     <button class="icon-btn" id="refresh-btn" aria-label="Обновить слова из таблицы">
@@ -722,7 +754,6 @@
         <button type="button" role="radio" data-mode="word" aria-checked="true">Слово</button>
         <button type="button" role="radio" data-mode="reverse" aria-checked="false">Перевод</button>
         <button type="button" role="radio" data-mode="cloze" aria-checked="false">Пропуск</button>
-        <button type="button" role="radio" data-mode="mix" aria-checked="false">Микс</button>
       </div>
       <div class="card-wrap" id="card-wrap">
         <span class="swipe-badge right" id="badge-right" aria-hidden="true">Знаю</span>
@@ -752,6 +783,20 @@
       <ul class="word-list" id="word-list"></ul>
     </section>
     <section class="view" id="view-story" role="tabpanel" aria-labelledby="tab-story" hidden>
+      <div class="modes" id="practice-mode" role="radiogroup" aria-label="Вид практики">
+        <button type="button" role="radio" data-p="phrases" aria-checked="true">Фразы</button>
+        <button type="button" role="radio" data-p="story" aria-checked="false">История</button>
+      </div>
+      <div class="view" id="phrases-panel">
+        <div class="story-controls">
+          <p class="phrases-intro" id="phrases-intro"></p>
+          <button type="button" class="btn primary" id="phrases-new">Новые фразы</button>
+        </div>
+        <div class="story-scroll" id="phrases-scroll">
+          <div id="phrases"></div>
+        </div>
+      </div>
+      <div class="view" id="story-panel" hidden>
       <div class="story-controls">
         <div class="modes" id="story-lang" role="radiogroup" aria-label="Язык истории">
           <button type="button" role="radio" data-lang="en" aria-checked="true">English</button>
@@ -761,6 +806,7 @@
       </div>
       <div class="story-scroll" id="story-scroll">
         <article class="story" id="story"></article>
+      </div>
       </div>
     </section>
   </main>
@@ -886,7 +932,7 @@
     </div>
     <input type="file" id="restore-file" accept=".json,application/json,text/plain" hidden>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 36</p>
+    <p class="hint" id="version-text">Версия 38</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -903,7 +949,7 @@
    Если репозиторий публичный, лучше оставить пустой и ввести ссылку в приложении. */
 const DEFAULT_SHEET_URL = "";
 
-const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", ttsEngine: "wc.ttsEngine", gttsKey: "wc.gttsKey", gVoiceEN: "wc.gVoiceEN", gVoiceDE: "wc.gVoiceDE", story: "wc.story", storyLang: "wc.storyLang", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
+const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", ttsEngine: "wc.ttsEngine", gttsKey: "wc.gttsKey", gVoiceEN: "wc.gVoiceEN", gVoiceDE: "wc.gVoiceDE", story: "wc.story", storyLang: "wc.storyLang", phrases: "wc.phrases", practice: "wc.practice", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 const storage = {
@@ -1086,7 +1132,8 @@ const numOr = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d
 let dailyGoal = numOr(storage.get(KEYS.goal, "10"), 10);
 let reviewGoal = numOr(storage.get(KEYS.reviewGoal, "20"), 20);
 let learnedOn = safeObject(storage.get(KEYS.learnedOn, "{}")); // в какой день слово отмечено «Знаю»
-let cardMode = storage.get(KEYS.cardMode, "word"); // "word" | "reverse" | "cloze" | "mix"
+let cardMode = storage.get(KEYS.cardMode, "word"); // "word" | "reverse" | "cloze"
+if (!["word", "reverse", "cloze"].includes(cardMode)) cardMode = "word"; // «Микс» убран
 let currentFace = "word";
 let mode = "learn"; // "learn" | "review"
 let current = null;
@@ -2542,7 +2589,7 @@ function showView(name) {
   if (view === "list") {
     renderList();
   } else if (view === "story") {
-    renderStory();
+    renderPractice();
   } else {
     const changed = mode !== name;
     mode = name;
@@ -3032,6 +3079,189 @@ function renderStoryLang() {
   for (const b of $("story-lang").querySelectorAll("button")) {
     b.setAttribute("aria-checked", String(b.dataset.lang === storyLang));
   }
+}
+
+/* ---------- Практика: перевод фраз с русского ---------- */
+let practiceMode = storage.get(KEYS.practice, "phrases");
+let phrases = (() => { try { const v = JSON.parse(storage.get(KEYS.phrases, "")); return v && Array.isArray(v.items) ? v : null; } catch { return null; } })();
+let phrasesState = "idle", phrasesError = "", phrasesPrompt = "", phrasesPending = null;
+const savePhrases = () => storage.set(KEYS.phrases, JSON.stringify(phrases));
+
+function renderPractice() {
+  for (const b of $("practice-mode").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.p === practiceMode));
+  $("phrases-panel").hidden = practiceMode !== "phrases";
+  $("story-panel").hidden = practiceMode !== "story";
+  if (practiceMode === "phrases") renderPhrases(); else renderStory();
+}
+$("practice-mode").addEventListener("click", e => {
+  const b = e.target.closest("button[data-p]");
+  if (!b) return;
+  practiceMode = b.dataset.p;
+  storage.set(KEYS.practice, practiceMode);
+  stopSpeech();
+  renderPractice();
+});
+
+function buildPhrasesPrompt(items) {
+  const list = items.map((w, i) =>
+    `${i + 1}. English: ${w.english} | German: ${dePlain(w.german) || "-"} | Russian: ${w.russian}`).join("\n");
+  return `Create ${items.length} sentences for speaking practice. The learner is a Russian speaker learning English and German (level B1–B2) and will translate each Russian sentence into English and German out loud.
+Sentence N must use vocabulary item N in the meaning given (other items from the list may appear too):
+${list}
+
+Rules: natural everyday or work situations, 7–14 words, spoken style. Vary the grammar: questions, negation, past, future, modal verbs, "I'd like to…", conditionals. The Russian sentence must be natural Russian, not a word-for-word translation. The English and German must be natural and correct.
+In "en" and "de", wrap exactly the words that render the vocabulary item like this: [[words]].
+Return ONLY valid JSON: {"items": [{"n": 1, "ru": "Russian sentence", "en": "English translation with [[...]]", "de": "German translation with [[...]]"}]}`;
+}
+function parsePhrasesReply(text, itemIds) {
+  const raw = String(text || "");
+  const data = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+  const list = (data.items || []).filter(x => x && x.ru && (x.en || x.de));
+  if (!list.length) throw new Error("ответ пришёл в неожиданном виде");
+  return list.map((x, i) => ({
+    ru: String(x.ru).trim(), en: String(x.en || "").trim(), de: String(x.de || "").trim(),
+    wid: itemIds[(Number(x.n) || i + 1) - 1] || null, grade: "",
+  }));
+}
+
+async function generatePhrases() {
+  const items = pickStoryWords();
+  if (items.length < 3) { renderPhrases(); return; }
+  phrasesPrompt = buildPhrasesPrompt(items);
+  phrasesPending = items.map(w => w.id);
+  phrasesState = "loading";
+  renderPhrases();
+  try {
+    const reply = await callStoryModel("You are a friendly language teacher who writes speaking drills. You always return valid JSON only.", phrasesPrompt);
+    phrases = { items: parsePhrasesReply(reply, phrasesPending), createdAt: Date.now() };
+    savePhrases();
+    phrasesState = "idle";
+  } catch (e) {
+    phrasesState = "error";
+    phrasesError = e && e.name === "AbortError" ? "сервис слишком долго не отвечает" : (e && e.message) || String(e);
+  }
+  renderPhrases();
+  $("phrases-scroll").scrollTop = 0;
+}
+$("phrases-new").addEventListener("click", generatePhrases);
+
+// [[слово]] → подсвеченное слово
+function markNodes(text) {
+  const out = [];
+  const re = /\[\[([^\]]+)\]\]/g;
+  let last = 0, m;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    out.push(el("mark", { class: "hl" }, m[1]));
+    last = re.lastIndex;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+const unmark = t => String(t || "").replace(/\[\[([^\]]+)\]\]/g, "$1");
+
+function gradePhrase(item, grade, node) {
+  if (item.grade) return;
+  item.grade = grade;
+  savePhrases();
+  node.classList.add(grade === "ok" ? "graded-ok" : "graded-bad");
+  const w = words.find(x => x.id === item.wid);
+  if (grade === "ok" && w && known.has(w.id)) { // удачный перевод засчитывается как повторение слова
+    reviewed[w.id] = Date.now();
+    saveReviewed();
+    bump("reviewed");
+    renderStatus();
+  }
+  renderPhrases();
+}
+
+function phraseNode(item, i) {
+  const w = words.find(x => x.id === item.wid);
+  const node = el("div", { class: `phrase${item.grade ? ` graded-${item.grade}` : ""}` });
+  const hint = el("p", { class: "phrase-hint", hidden: "" },
+    w ? ["Слово: ", el("b", {}, w.english), w.german ? " · " : "", ...deNodes(w.german || "")] : "");
+  const answers = el("div", { class: "phrase-answers" }, [
+    item.en ? el("div", {}, [el("p", { class: "ru-label" }, "English"),
+      el("div", { class: "example-row" }, [el("p", { class: "example" }, markNodes(item.en)), speakButton(unmark(item.en), "en-US", "Произнести по-английски")])]) : null,
+    item.de ? el("div", {}, [el("p", { class: "ru-label" }, "Deutsch"),
+      el("div", { class: "example-row" }, [el("p", { class: "example de" }, markNodes(item.de)), speakButton(unmark(item.de), "de-DE", "Произнести по-немецки")])]) : null,
+    item.grade ? el("p", { class: "ru-label" }, item.grade === "ok" ? "✓ Получилось" : "✗ Не получилось — повторите вслух ещё раз")
+      : el("div", { class: "phrase-grade" }, [
+        el("button", { class: "chip-btn ok", type: "button", onclick: () => gradePhrase(item, "ok", node) }, "✓ Получилось"),
+        el("button", { class: "chip-btn ghost", type: "button", onclick: () => gradePhrase(item, "bad", node) }, "✗ Не получилось"),
+      ]),
+  ].filter(Boolean));
+  const toggle = el("button", { class: "chip-btn", type: "button" }, "Проверить ▾");
+  toggle.addEventListener("click", () => {
+    const open = !node.classList.contains("open");
+    node.classList.toggle("open", open);
+    toggle.textContent = open ? "Скрыть ▴" : "Проверить ▾";
+  });
+  const hintBtn = w ? el("button", { class: "chip-btn ghost", type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, "Подсказка") : null;
+  node.append(
+    el("div", { class: "phrase-top" }, [el("span", { class: "phrase-n" }, String(i + 1)), el("p", { class: "phrase-ru" }, item.ru)]),
+    el("div", { class: "phrase-tools" }, [toggle, hintBtn].filter(Boolean)),
+    hint,
+    answers,
+  );
+  return node;
+}
+
+function renderPhrases() {
+  const box = $("phrases");
+  const learned = learnedWords().length;
+  $("phrases-new").disabled = phrasesState === "loading" || learned < 3;
+  $("phrases-intro").textContent = "Переведите фразу вслух на английский и немецкий, потом нажмите «Проверить».";
+
+  if (phrasesState === "loading") {
+    box.replaceChildren(el("div", { class: "story-empty" }, [
+      el("div", { class: "spinner", "aria-hidden": "true" }),
+      el("p", {}, "Составляю фразы из ваших слов… Обычно 5–15 секунд."),
+    ]));
+    return;
+  }
+  if (phrasesState === "error") {
+    const area = el("textarea", { placeholder: "Вставьте сюда ответ ИИ", autocapitalize: "off", spellcheck: "false" });
+    box.replaceChildren(el("div", { class: "story-empty" }, [
+      el("h2", {}, "Не получилось составить фразы"),
+      el("p", {}, `Причина: ${phrasesError}. Попробуйте ещё раз или сделайте фразы в любом чате с ИИ.`),
+      el("div", { class: "story-fallback" }, [
+        el("button", { class: "btn primary", type: "button", onclick: generatePhrases }, "Попробовать ещё раз"),
+        el("button", { class: "btn secondary", type: "button", onclick: async () => {
+          try { await navigator.clipboard.writeText(phrasesPrompt); showToast("Задание скопировано"); }
+          catch { area.value = phrasesPrompt; area.select(); showToast("Скопируйте задание из поля ниже"); }
+        } }, "Скопировать задание для ИИ"),
+        area,
+        el("button", { class: "btn secondary", type: "button", onclick: () => {
+          try {
+            phrases = { items: parsePhrasesReply(area.value, phrasesPending || []), createdAt: Date.now() };
+            savePhrases();
+            phrasesState = "idle";
+            renderPhrases();
+          } catch { showToast("Не нашёл в тексте фразы в нужном формате"); }
+        } }, "Показать вставленные фразы"),
+      ]),
+    ]));
+    return;
+  }
+  if (!phrases || !phrases.items.length) {
+    box.replaceChildren(el("div", { class: "story-empty" }, learned < 3 ? [
+      el("h2", {}, "Сначала выучите несколько слов"),
+      el("p", {}, `Для фраз нужно хотя бы 3 выученных слова, сейчас ${learned}.`),
+    ] : [
+      el("h2", {}, "Фразы для перевода"),
+      el("p", {}, "Я составлю 8 фраз на русском из ваших выученных слов. Переводите их вслух на английский и немецкий, а потом проверяйте себя."),
+      el("button", { class: "btn primary", type: "button", onclick: generatePhrases }, "Составить фразы"),
+    ]));
+    return;
+  }
+  const done = phrases.items.filter(x => x.grade).length;
+  const ok = phrases.items.filter(x => x.grade === "ok").length;
+  box.replaceChildren(...[...phrases.items.map(phraseNode),
+    done === phrases.items.length ? el("div", { class: "story-empty" }, [
+      el("p", {}, `Готово: ${ok} из ${phrases.items.length} получилось.`),
+      el("button", { class: "btn primary", type: "button", onclick: generatePhrases }, "Ещё фразы"),
+    ]) : null].filter(Boolean));
 }
 
 function renderStory() {
