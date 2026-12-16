@@ -659,6 +659,32 @@
   .phrase.graded-ok .phrase-n { background: var(--known); color: #fff; }
   .phrase.graded-bad .phrase-n { background: var(--danger); color: #fff; }
 
+  .drill-bar { display: flex; gap: 8px; align-items: center; }
+  .drill-bar .modes { flex: 1; }
+  .drill-bar .chip-btn { white-space: nowrap; padding: 8px 12px; }
+  .drill-panel { display: grid; gap: 8px; padding: 12px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+  .drill-panel .btn { min-height: 44px; }
+  .phrase.playing { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 12px; }
+  .answer-row { display: flex; gap: 6px; margin: 10px 0 0 34px; }
+  .answer-input {
+    flex: 1; min-width: 0;
+    padding: 10px 12px;
+    border: 0; border-radius: 12px;
+    background: var(--bg);
+    box-shadow: inset 0 0 0 1px var(--line);
+    font-size: 16px;
+  }
+  .answer-row .icon-btn { width: 42px; height: 42px; background: var(--line); }
+  .answer-row .icon-btn.listening { background: var(--danger); color: #fff; }
+  .check-result { margin: 10px 0 0 34px; display: grid; gap: 6px; font-size: 14px; }
+  .check-score { font-weight: 700; }
+  .check-score.good { color: var(--known); }
+  .check-score.mid { color: var(--accent); }
+  .check-score.low { color: var(--danger); }
+  .check-line { margin: 0; line-height: 1.5; }
+  .check-line .miss { text-decoration: underline wavy var(--danger); text-underline-offset: 3px; }
+  .check-line .extra { color: var(--muted); text-decoration: line-through; }
+
   /* Настройки */
   dialog {
     overflow-y: auto;
@@ -791,6 +817,24 @@
         <div class="story-controls">
           <p class="phrases-intro" id="phrases-intro"></p>
           <button type="button" class="btn primary" id="phrases-new">Новые фразы</button>
+        </div>
+        <div class="drill-bar">
+          <div class="modes" id="answer-lang" role="radiogroup" aria-label="На какой язык отвечаю">
+            <button type="button" role="radio" data-al="en" aria-checked="true">Отвечаю: EN</button>
+            <button type="button" role="radio" data-al="de" aria-checked="false">Отвечаю: DE</button>
+          </div>
+          <button type="button" class="chip-btn" id="drill-open">🎧 Аудио</button>
+        </div>
+        <div class="drill-panel" id="drill-panel" hidden>
+          <div class="modes" id="drill-mode" role="radiogroup" aria-label="Вид аудиотренировки">
+            <button type="button" role="radio" data-dm="translate" aria-checked="true">Перевод с русского</button>
+            <button type="button" role="radio" data-dm="repeat" aria-checked="false">Повтор за диктором</button>
+          </div>
+          <p class="hint" id="drill-hint"></p>
+          <div class="pack-tools">
+            <button type="button" class="btn primary" id="drill-play">▶ Старт</button>
+            <button type="button" class="btn secondary" id="drill-stop">■ Стоп</button>
+          </div>
         </div>
         <div class="story-scroll" id="phrases-scroll">
           <div id="phrases"></div>
@@ -932,7 +976,7 @@
     </div>
     <input type="file" id="restore-file" accept=".json,application/json,text/plain" hidden>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 38</p>
+    <p class="hint" id="version-text">Версия 39</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -949,7 +993,7 @@
    Если репозиторий публичный, лучше оставить пустой и ввести ссылку в приложении. */
 const DEFAULT_SHEET_URL = "";
 
-const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", ttsEngine: "wc.ttsEngine", gttsKey: "wc.gttsKey", gVoiceEN: "wc.gVoiceEN", gVoiceDE: "wc.gVoiceDE", story: "wc.story", storyLang: "wc.storyLang", phrases: "wc.phrases", practice: "wc.practice", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
+const KEYS = { url: "wc.url", csv: "wc.csv", known: "wc.known", updated: "wc.updated", onlyUnknown: "wc.onlyUnknown", voiceEN: "wc.voiceEN", voiceDE: "wc.voiceDE", rate: "wc.rate", reviewed: "wc.reviewed", images: "wc.images", imageSource: "wc.imageSource", pics: "wc.pics", theme: "wc.theme", history: "wc.history", goal: "wc.goal", cardMode: "wc.cardMode", learnedOn: "wc.learnedOn", reviewGoal: "wc.reviewGoal", lastBrief: "wc.lastBrief", exRu: "wc.exRu", extras: "wc.extras", ttsEngine: "wc.ttsEngine", gttsKey: "wc.gttsKey", gVoiceEN: "wc.gVoiceEN", gVoiceDE: "wc.gVoiceDE", story: "wc.story", storyLang: "wc.storyLang", phrases: "wc.phrases", practice: "wc.practice", answerLang: "wc.answerLang", drillMode: "wc.drillMode", geminiKey: "wc.geminiKey", geminiModel: "wc.geminiModel", source: "wc.source", packs: "wc.packs", added: "wc.added", lookups: "wc.lookups", sheetHook: "wc.sheetHook", sheetSecret: "wc.sheetSecret" };
 const AUTO_REFRESH_MS = 10 * 60 * 1000;
 
 const storage = {
@@ -1596,7 +1640,13 @@ async function googleSpeak(text, lang) {
   if (ttsAudio._url) URL.revokeObjectURL(ttsAudio._url);
   ttsAudio._url = URL.createObjectURL(blob);
   ttsAudio.src = ttsAudio._url;
+  const finished = new Promise(resolve => {
+    const done = () => { ttsAudio.removeEventListener("ended", done); ttsAudio.removeEventListener("pause", done); resolve(); };
+    ttsAudio.addEventListener("ended", done);
+    ttsAudio.addEventListener("pause", done);
+  });
   await ttsAudio.play();
+  await finished;
 }
 
 function stopSpeech() {
@@ -1606,28 +1656,32 @@ function stopSpeech() {
 }
 
 let googleFailNoted = false;
+// Возвращает Promise, который завершается, когда фраза договорена (или озвучку остановили)
 function speak(text, lang) {
   stopSpeech();
   const clean = dePlain(text).replace(/\//g, ",");
   if (useGoogleVoice()) {
-    googleSpeak(clean, lang).catch(() => {
-      deviceSpeak(clean, lang); // запасной вариант — голос iPhone
+    return googleSpeak(clean, lang).catch(() => {
       if (!googleFailNoted) { googleFailNoted = true; showToast("Голос Google недоступен, играет голос iPhone"); }
+      return deviceSpeak(clean, lang); // запасной вариант — голос iPhone
     });
-    return;
   }
-  deviceSpeak(clean, lang);
+  return deviceSpeak(clean, lang);
 }
 
 function deviceSpeak(clean, lang) {
-  if (!("speechSynthesis" in window)) return;
+  if (!("speechSynthesis" in window)) return Promise.resolve();
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(clean);
   u.lang = lang;
   const voice = pickVoice(lang);
   if (voice) { u.voice = voice; u.lang = voice.lang; }
   u.rate = speechRate;
-  speechSynthesis.speak(u);
+  return new Promise(resolve => {
+    const safety = setTimeout(resolve, clean.length * 140 / speechRate + 4000); // если iOS не сообщит о конце
+    u.onend = u.onerror = () => { clearTimeout(safety); resolve(); };
+    speechSynthesis.speak(u);
+  });
 }
 
 function fillVoiceSelect(select, lang) {
@@ -2586,6 +2640,7 @@ function showView(name) {
   for (const [id, v] of [["tab-study", "learn"], ["tab-review", "review"], ["tab-story", "story"], ["tab-list", "list"]]) {
     $(id).setAttribute("aria-selected", String(v === name));
   }
+  if (view !== "story" && typeof stopDrill === "function" && drillRunning) stopDrill(false);
   if (view === "list") {
     renderList();
   } else if (view === "story") {
@@ -3098,7 +3153,7 @@ $("practice-mode").addEventListener("click", e => {
   if (!b) return;
   practiceMode = b.dataset.p;
   storage.set(KEYS.practice, practiceMode);
-  stopSpeech();
+  stopDrill(false);
   renderPractice();
 });
 
@@ -3125,6 +3180,7 @@ function parsePhrasesReply(text, itemIds) {
 }
 
 async function generatePhrases() {
+  stopDrill(true);
   const items = pickStoryWords();
   if (items.length < 3) { renderPhrases(); return; }
   phrasesPrompt = buildPhrasesPrompt(items);
@@ -3159,6 +3215,70 @@ function markNodes(text) {
   return out;
 }
 const unmark = t => String(t || "").replace(/\[\[([^\]]+)\]\]/g, "$1");
+
+/* ---------- Проверка своего перевода (напечатанного или надиктованного) ---------- */
+let answerLang = storage.get(KEYS.answerLang, "en");
+const tokens = t => unmark(dePlain(t)).toLowerCase().replace(/[’`]/g, "'")
+  .replace(/[^\p{L}\p{N}' ]+/gu, " ").split(/\s+/).filter(Boolean);
+const sameWord = (a, b) => a === b || (a.length > 4 && b.length > 4 && a.slice(0, 5) === b.slice(0, 5)); // мелкие окончания не считаем ошибкой
+
+function compareAnswer(reference, answer) {
+  const ref = tokens(reference), ans = tokens(answer);
+  // наибольшая общая подпоследовательность слов
+  const dp = Array.from({ length: ref.length + 1 }, () => new Array(ans.length + 1).fill(0));
+  for (let i = ref.length - 1; i >= 0; i--)
+    for (let j = ans.length - 1; j >= 0; j--)
+      dp[i][j] = sameWord(ref[i], ans[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  const refHit = new Set(), ansHit = new Set();
+  for (let i = 0, j = 0; i < ref.length && j < ans.length;) {
+    if (sameWord(ref[i], ans[j])) { refHit.add(i); ansHit.add(j); i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++; else j++;
+  }
+  const score = ref.length + ans.length ? Math.round(200 * refHit.size / (ref.length + ans.length)) : 0;
+  const target = ((reference.match(/\[\[([^\]]+)\]\]/) || [])[1] || "");
+  const targetTokens = tokens(target);
+  const usedTarget = targetTokens.length > 0 && targetTokens.every(t => ans.some(a => sameWord(t, a)));
+  return { ref, ans, refHit, ansHit, score, target: dePlain(target), usedTarget };
+}
+
+function renderCheck(box, item, answer) {
+  const lang = answerLang;
+  const reference = lang === "de" ? item.de : item.en;
+  if (!reference) { box.replaceChildren(el("p", { class: "check-line" }, "Для этого языка нет перевода.")); return; }
+  const r = compareAnswer(reference, answer);
+  const level = r.score >= 85 ? "good" : r.score >= 60 ? "mid" : "low";
+  const verdict = level === "good" ? "Отлично" : level === "mid" ? "Почти" : "Сверьтесь с переводом";
+  box.replaceChildren(...[
+    el("p", { class: `check-score ${level}` }, `${verdict} · совпадение ${r.score}%`),
+    r.target ? el("p", { class: "check-line" }, r.usedTarget ? `✓ Слово «${r.target}» использовано` : `✗ Слово «${r.target}» не найдено`) : null,
+    el("p", { class: "check-line" }, ["Правильно: ", ...r.ref.map((w, i) => [el("span", { class: r.refHit.has(i) ? "" : "miss" }, w), " "]).flat()]),
+    r.ans.some((_, j) => !r.ansHit.has(j))
+      ? el("p", { class: "check-line" }, ["Ваш ответ: ", ...r.ans.map((w, j) => [el("span", { class: r.ansHit.has(j) ? "" : "extra" }, w), " "]).flat()])
+      : null,
+  ].filter(Boolean));
+}
+
+// Распознавание речи (если браузер его даёт). Иначе можно надиктовать кнопкой 🎙 на клавиатуре iPhone.
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let activeRec = null;
+function listenInto(input, button, onDone) {
+  if (activeRec) { activeRec.stop(); return; }
+  stopSpeech();
+  const rec = new Recognition();
+  rec.lang = answerLang === "de" ? "de-DE" : "en-US";
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  activeRec = rec;
+  button.classList.add("listening");
+  rec.onresult = e => { input.value = [...e.results].map(x => x[0].transcript).join(" "); };
+  rec.onerror = e => { if (e.error === "not-allowed") showToast("Разрешите доступ к микрофону в настройках Safari"); };
+  rec.onend = () => {
+    activeRec = null;
+    button.classList.remove("listening");
+    if (input.value.trim()) onDone();
+  };
+  try { rec.start(); } catch { activeRec = null; button.classList.remove("listening"); }
+}
 
 function gradePhrase(item, grade, node) {
   if (item.grade) return;
@@ -3198,20 +3318,130 @@ function phraseNode(item, i) {
     toggle.textContent = open ? "Скрыть ▴" : "Проверить ▾";
   });
   const hintBtn = w ? el("button", { class: "chip-btn ghost", type: "button", onclick: () => { hint.hidden = !hint.hidden; } }, "Подсказка") : null;
+  const input = el("input", {
+    class: "answer-input", type: "text", enterkeyhint: "done", autocomplete: "off", autocorrect: "off", spellcheck: "false",
+    placeholder: answerLang === "de" ? "Ihre Übersetzung…" : "Your translation…",
+    lang: answerLang === "de" ? "de" : "en",
+  });
+  const result = el("div", { class: "check-result" });
+  const check = () => {
+    if (!input.value.trim()) { input.focus(); return; }
+    input.blur();
+    renderCheck(result, item, input.value);
+    node.classList.add("open");
+    toggle.textContent = "Скрыть ▴";
+  };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); check(); } });
+  const checkBtn = el("button", { class: "chip-btn", type: "button", onclick: check }, "Сверить");
+  let micBtn = null;
+  if (Recognition) {
+    micBtn = el("button", { class: "icon-btn", type: "button", "aria-label": "Сказать ответ" }, "🎤");
+    micBtn.addEventListener("click", () => listenInto(input, micBtn, check));
+  }
   node.append(
     el("div", { class: "phrase-top" }, [el("span", { class: "phrase-n" }, String(i + 1)), el("p", { class: "phrase-ru" }, item.ru)]),
+    el("div", { class: "answer-row" }, [input, micBtn, checkBtn].filter(Boolean)),
+    result,
     el("div", { class: "phrase-tools" }, [toggle, hintBtn].filter(Boolean)),
     hint,
     answers,
   );
+  node.dataset.idx = String(i);
   return node;
 }
 
+/* ---------- Аудиотренировка: фразы по очереди с паузами, можно в наушниках ---------- */
+let drillMode = storage.get(KEYS.drillMode, "translate");
+let drillToken = 0, drillIndex = 0, drillRunning = false;
+const DRILL_HINTS = {
+  translate: "Звучит фраза по-русски, затем пауза — переведите её про себя или шёпотом, — затем правильный ответ по-английски и по-немецки. Экран можно не смотреть, но не блокируйте его.",
+  repeat: "Звучит фраза по-английски, пауза, чтобы повторить её, затем по-немецки и снова пауза. Повторяйте шёпотом или про себя, в такт диктору.",
+};
+const thinkTime = text => (1200 + tokens(text).length * 550) / speechRate; // пауза на ответ, мс
+function wait(ms, token) {
+  return new Promise(resolve => setTimeout(resolve, ms)).then(() => token === drillToken);
+}
+async function say(text, lang, token) {
+  if (token !== drillToken || !text) return token === drillToken;
+  await speak(unmark(text), lang);
+  return token === drillToken;
+}
+function markPlaying(i) {
+  for (const n of $("phrases").querySelectorAll(".phrase")) n.classList.toggle("playing", n.dataset.idx === String(i));
+  const n = $("phrases").querySelector(`.phrase[data-idx="${i}"]`);
+  if (n) n.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+async function runDrill() {
+  if (!phrases || !phrases.items.length) { showToast("Сначала составьте фразы"); return; }
+  const token = ++drillToken;
+  drillRunning = true;
+  renderDrill();
+  const items = phrases.items;
+  for (; drillIndex < items.length; drillIndex++) {
+    const it = items[drillIndex];
+    markPlaying(drillIndex);
+    let ok;
+    if (drillMode === "translate") {
+      ok = await say(it.ru, "ru-RU", token)
+        && await wait(thinkTime(it.en || it.de), token)
+        && await say(it.en, "en-US", token)
+        && await wait(900, token)
+        && await say(it.de, "de-DE", token)
+        && await wait(1600, token);
+    } else {
+      ok = await say(it.en, "en-US", token)
+        && await wait(thinkTime(it.en) * 1.2, token)
+        && await say(it.de, "de-DE", token)
+        && await wait(thinkTime(it.de) * 1.2, token);
+    }
+    if (!ok) return; // остановили
+  }
+  drillIndex = 0;
+  drillRunning = false;
+  markPlaying(-1);
+  renderDrill();
+  showToast("Аудиотренировка закончена");
+}
+function stopDrill(reset) {
+  drillToken++;
+  drillRunning = false;
+  stopSpeech();
+  if (reset) { drillIndex = 0; markPlaying(-1); }
+  renderDrill();
+}
+function renderDrill() {
+  for (const b of $("drill-mode").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.dm === drillMode));
+  $("drill-hint").textContent = DRILL_HINTS[drillMode];
+  $("drill-play").textContent = drillRunning ? "⏸ Пауза" : drillIndex > 0 ? `▶ Продолжить (${drillIndex + 1})` : "▶ Старт";
+}
+$("drill-open").addEventListener("click", () => {
+  $("drill-panel").hidden = !$("drill-panel").hidden;
+  if ($("drill-panel").hidden) stopDrill(false);
+  renderDrill();
+});
+$("drill-play").addEventListener("click", () => { if (drillRunning) stopDrill(false); else runDrill(); });
+$("drill-stop").addEventListener("click", () => stopDrill(true));
+$("drill-mode").addEventListener("click", e => {
+  const b = e.target.closest("button[data-dm]");
+  if (!b) return;
+  drillMode = b.dataset.dm;
+  storage.set(KEYS.drillMode, drillMode);
+  stopDrill(true);
+});
+$("answer-lang").addEventListener("click", e => {
+  const b = e.target.closest("button[data-al]");
+  if (!b) return;
+  answerLang = b.dataset.al;
+  storage.set(KEYS.answerLang, answerLang);
+  renderPhrases();
+});
+
 function renderPhrases() {
+  for (const b of $("answer-lang").querySelectorAll("button")) b.setAttribute("aria-checked", String(b.dataset.al === answerLang));
   const box = $("phrases");
   const learned = learnedWords().length;
   $("phrases-new").disabled = phrasesState === "loading" || learned < 3;
-  $("phrases-intro").textContent = "Переведите фразу вслух на английский и немецкий, потом нажмите «Проверить».";
+  $("phrases-intro").textContent = "Переведите фразу: напечатайте ответ или надиктуйте его, затем «Сверить».";
 
   if (phrasesState === "loading") {
     box.replaceChildren(el("div", { class: "story-empty" }, [
