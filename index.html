@@ -875,8 +875,18 @@
     <label for="rate">Скорость речи: <span id="rate-value"></span></label>
     <input class="range" type="range" id="rate" min="0.6" max="1.2" step="0.05">
     <p class="hint" id="device-voice-hint">Голоса с пометкой Enhanced или Premium звучат естественнее. Скачать их можно на iPhone: Настройки → Универсальный доступ → Устный контент → Голоса.</p>
+    <h3 class="sub">Резервная копия</h3>
+    <p class="hint">Сохраните код у себя (например, в 1Password или Заметках). Если приложение удалится или вы поставите его на другое устройство, вставьте код сюда — вернутся ссылки, ключи и настройки. В файл дополнительно сохраняется прогресс: выученные слова, повторения, серия.</p>
+    <button type="button" class="btn secondary" id="backup-code">Скопировать код настроек</button>
+    <button type="button" class="btn secondary" id="backup-file">Сохранить настройки и прогресс в файл</button>
+    <textarea id="restore-input" rows="3" placeholder="Вставьте код настроек" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+    <div class="pack-tools">
+      <button type="button" class="btn secondary" id="restore-code">Восстановить из кода</button>
+      <button type="button" class="btn secondary" id="restore-file-btn">Загрузить файл</button>
+    </div>
+    <input type="file" id="restore-file" accept=".json,application/json,text/plain" hidden>
     <p class="hint" id="updated-text"></p>
-    <p class="hint" id="version-text">Версия 35</p>
+    <p class="hint" id="version-text">Версия 36</p>
     <div class="sheet-actions">
       <button type="button" class="btn primary" id="save-btn">Сохранить и загрузить</button>
       <button type="button" class="btn secondary" id="close-btn">Закрыть</button>
@@ -904,6 +914,47 @@ const storage = {
     try { localStorage.setItem(key, value); } catch {}
   },
 };
+
+/* ---------- Резервная копия ---------- */
+// Код — только настройки (ссылки, ключи, голоса, цели). Файл — все данные приложения, включая прогресс.
+const BACKUP_SETTINGS = ["url", "sheetHook", "sheetSecret", "geminiKey", "gttsKey", "ttsEngine", "gVoiceEN", "gVoiceDE",
+  "voiceEN", "voiceDE", "rate", "goal", "reviewGoal", "theme", "source", "packs", "imageSource", "onlyUnknown", "cardMode", "storyLang"];
+const BACKUP_SKIP = ["csv", "pics", "lookups", "exRu", "extras", "lastBrief", "geminiModel", "updated"]; // кэш, восстановится сам
+const toB64 = text => btoa(unescape(encodeURIComponent(text))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const fromB64 = code => decodeURIComponent(escape(atob(code.replace(/-/g, "+").replace(/_/g, "/"))));
+
+function collectBackup(names) {
+  const data = {};
+  for (const name of names) {
+    const v = storage.get(KEYS[name], null);
+    if (v !== null) data[name] = v;
+  }
+  return data;
+}
+function settingsCode() {
+  return "SLOVA1-" + toB64(JSON.stringify(collectBackup(BACKUP_SETTINGS)));
+}
+function fullBackup() {
+  const names = Object.keys(KEYS).filter(n => !BACKUP_SKIP.includes(n));
+  return JSON.stringify({ app: "slova", version: 1, savedAt: new Date().toISOString(), data: collectBackup(names) }, null, 1);
+}
+function applyBackup(data) {
+  let count = 0;
+  for (const [name, value] of Object.entries(data || {})) {
+    if (!KEYS[name] || typeof value !== "string") continue;
+    storage.set(KEYS[name], value);
+    count++;
+  }
+  return count;
+}
+function parseRestoreText(text) {
+  const t = String(text || "").trim();
+  const code = (t.match(/SLOVA1-([A-Za-z0-9_-]+)/) || [])[1];
+  if (code) return JSON.parse(fromB64(code));
+  const obj = JSON.parse(t); // содержимое файла
+  if (obj && obj.app === "slova" && obj.data) return obj.data;
+  throw new Error("не похоже на код или файл приложения");
+}
 
 /* ---------- CSV ---------- */
 function parseCSV(text) {
@@ -2600,6 +2651,45 @@ function openPacks() {
   $("packs-dialog").showModal();
 }
 $("packs-btn").addEventListener("click", openPacks);
+$("backup-code").addEventListener("click", async () => {
+  const code = settingsCode();
+  try { await navigator.clipboard.writeText(code); showToast("Код скопирован. Сохраните его в надёжном месте"); }
+  catch { $("restore-input").value = code; $("restore-input").select(); showToast("Скопируйте код из поля ниже"); }
+});
+$("backup-file").addEventListener("click", async () => {
+  const name = `slova-backup-${dayKey()}.json`;
+  const file = new File([fullBackup()], name, { type: "application/json" });
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { // iPhone: «Сохранить в Файлы» или отправить себе
+      await navigator.share({ files: [file], title: "Резервная копия «Слова»" });
+      return;
+    }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const a = el("a", { href: URL.createObjectURL(file), download: name });
+  document.body.append(a); a.click(); a.remove();
+  showToast("Файл сохранён");
+});
+function restoreFrom(text) {
+  let data;
+  try { data = parseRestoreText(text); }
+  catch (e) { showToast(`Не получилось: ${e.message || "неверный код"}`); return; }
+  const n = applyBackup(data);
+  if (!n) { showToast("В коде нет настроек"); return; }
+  showToast("Восстановлено, перезапускаю…");
+  setTimeout(() => location.reload(), 900);
+}
+$("restore-code").addEventListener("click", () => {
+  const text = $("restore-input").value;
+  if (!text.trim()) { showToast("Вставьте код в поле выше"); return; }
+  if (confirm("Заменить текущие настройки данными из кода?")) restoreFrom(text);
+});
+$("restore-file-btn").addEventListener("click", () => $("restore-file").click());
+$("restore-file").addEventListener("change", async e => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  if (confirm("Заменить текущие настройки и прогресс данными из файла?")) restoreFrom(await f.text());
+});
 $("sheet-hook").addEventListener("change", e => storage.set(KEYS.sheetHook, e.target.value.trim()));
 $("sheet-secret").addEventListener("change", e => storage.set(KEYS.sheetSecret, e.target.value.trim()));
 $("sheet-test").addEventListener("click", async () => {
